@@ -170,9 +170,9 @@ def get_borders(
     data_name: str,
     seq_len: int,
     total_len: int | None = None,
-    split_mode: str = "legacy",
-    train_ratio: float = 0.7,
-    val_ratio: float = 0.1,
+    split_mode: str = "ratio",
+    train_ratio: float = 0.6,
+    val_ratio: float = 0.2,
 ) -> tuple[list[int], list[int]]:
     """
     split_mode='legacy': preserva exatamente a divisão histórica do GBT.
@@ -240,9 +240,9 @@ class ETTGBTDataset(Dataset):
         use_time: bool = False,
         input_mode: str = "univariate",
         data_dir: str | Path = "./nixtla_cache",
-        split_mode: str = "legacy",
-        train_ratio: float = 0.7,
-        val_ratio: float = 0.1,
+        split_mode: str = "ratio",
+        train_ratio: float = 0.6,
+        val_ratio: float = 0.2,
     ):
         assert flag in {"train", "val", "test"}
 

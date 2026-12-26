@@ -258,26 +258,45 @@ def load_multivariate_series(
     return series, target_idx, feature_cols
 
 
-# =========================================================
-# SPLIT
-# =========================================================
 def train_val_test_split_time(
     series: np.ndarray,
     train_ratio: float = 0.6,
     val_ratio: float = 0.2,
 ):
     """
-    Split temporal da série.
+    Chronological split into training, validation
+    and test partitions.
     """
-    assert series.ndim == 2, "series must be [T, C]"
+
+    if series.ndim != 2:
+        raise ValueError("series must be [T, C]")
+
+    if not 0.0 < train_ratio < 1.0:
+        raise ValueError(
+            "train_ratio must be between 0 and 1."
+        )
+
+    if not 0.0 < val_ratio < 1.0:
+        raise ValueError(
+            "val_ratio must be between 0 and 1."
+        )
+
+    if train_ratio + val_ratio >= 1.0:
+        raise ValueError(
+            "train_ratio + val_ratio must be less than 1."
+        )
 
     total = series.shape[0]
-    t_train = int(total * train_ratio)
-    t_val = int(total * (train_ratio + val_ratio))
 
-    train = series[:t_train]
-    val = series[t_train:t_val]
-    test = series[t_val:]
+    num_train = int(total * train_ratio)
+    num_val = int(total * val_ratio)
+
+    train_end = num_train
+    val_end = num_train + num_val
+
+    train = series[:train_end]
+    val = series[train_end:val_end]
+    test = series[val_end:]
 
     return train, val, test
 
