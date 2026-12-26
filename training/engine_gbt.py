@@ -400,6 +400,7 @@ def build_loaders(args):
     test_loader = DataLoader(
         test_ds,
         batch_size=args.batch_size,
+        sampler=range(0, len(test_ds), args.pred_len),
         shuffle=False,
         drop_last=False,
         num_workers=args.num_workers,
