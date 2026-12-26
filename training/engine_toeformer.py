@@ -607,14 +607,13 @@ def build_loaders(args, device: str):
                 horizon=args.horizon,
                 stride=args.stride,
             )
-            test_ds = SlidingWindowTargetDataset(
+            test_ds = SlidingWindowDataset(
                 np.concatenate(
                     [val_series[-args.lookback:], test_series],
                     axis=0
                 ),
                 lookback=args.lookback,
                 horizon=args.horizon,
-                target_idx=target_idx,
                 stride=args.horizon,
             )
         else:
@@ -636,11 +635,14 @@ def build_loaders(args, device: str):
                 stride=args.stride,
             )
             test_ds = SlidingWindowTargetDataset(
-                test_series,
+                np.concatenate(
+                    [val_series[-args.lookback:], test_series],
+                    axis=0
+                ),
                 lookback=args.lookback,
                 horizon=args.horizon,
                 target_idx=target_idx,
-                stride=args.stride,
+                stride=args.horizon,
             )
 
     else:
