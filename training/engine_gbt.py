@@ -106,6 +106,7 @@ def evaluate_loss(
 
     mse_losses = []
     mae_losses = []
+    batch_weights = []
     smape_sum = 0.0
     smape_n = 0
 
@@ -124,6 +125,7 @@ def evaluate_loss(
 
         mse_losses.append(mse.item())
         mae_losses.append(mae.item())
+        batch_weights.append(true.numel())
 
         pred_np = pred.detach().cpu().numpy()
         true_np = true.detach().cpu().numpy()
@@ -141,8 +143,15 @@ def evaluate_loss(
         smape_sum += float(values.sum())
         smape_n += int(values.size)
 
-    mean_mse = float(np.mean(mse_losses)) if mse_losses else np.nan
-    mean_mae = float(np.mean(mae_losses)) if mae_losses else np.nan
+    mean_mse = (
+        float(np.average(mse_losses, weights=batch_weights))
+        if mse_losses else np.nan
+    )
+
+    mean_mae = (
+        float(np.average(mae_losses, weights=batch_weights))
+        if mae_losses else np.nan
+    )
     mean_smape = 100.0 * smape_sum / smape_n if smape_n > 0 else np.nan
 
     return mean_mse, mean_mae, mean_smape
