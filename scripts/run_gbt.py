@@ -67,18 +67,16 @@ def parse_args():
     parser.add_argument("--n_heads", type=int, default=8)
 
     # ============================================================
-    # NOVO — protocolo de split opcional.
-    # legacy preserva exatamente os experimentos anteriores.
-    # ratio permite alinhar com TOEFormer (por exemplo 0.7 / 0.1 / 0.2).
+    # Temporal split: 60% training, 20% validation, 20% test
     # ============================================================
     parser.add_argument(
         "--split_mode",
         type=str,
-        default="legacy",
+        default="ratio",
         choices=["legacy", "ratio"],
     )
-    parser.add_argument("--train_ratio", type=float, default=0.7)
-    parser.add_argument("--val_ratio", type=float, default=0.1)
+    parser.add_argument("--train_ratio", type=float, default=0.6)
+    parser.add_argument("--val_ratio", type=float, default=0.2)
 
     # Apenas diagnóstico; não altera treinamento nem seleção de checkpoint.
     parser.add_argument(
