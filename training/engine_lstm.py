@@ -225,12 +225,14 @@ def build_loaders(args):
             stride=args.stride,
         )
         test_ds = SlidingWindowDataset(
-            test_series,
+            np.concatenate(
+                [val_series[-args.lookback:], test_series],
+                axis=0,
+            ),
             lookback=args.lookback,
             horizon=args.horizon,
             stride=args.stride,
         )
-
         input_size = 1
 
     elif args.input_mode == "multivariate":
@@ -298,7 +300,10 @@ def build_loaders(args):
             stride=args.stride,
         )
         test_ds = SlidingWindowTargetDataset(
-            test_series,
+            np.concatenate(
+                [val_series[-args.lookback:], test_series],
+                axis=0,
+            ),
             lookback=args.lookback,
             horizon=args.horizon,
             target_idx=target_idx,
