@@ -231,7 +231,7 @@ def build_loaders(args):
             ),
             lookback=args.lookback,
             horizon=args.horizon,
-            stride=args.stride,
+            stride=args.horizon,
         )
         input_size = 1
 
@@ -307,7 +307,7 @@ def build_loaders(args):
             lookback=args.lookback,
             horizon=args.horizon,
             target_idx=target_idx,
-            stride=args.stride,
+            stride=args.horizon,
         )
 
     else:
