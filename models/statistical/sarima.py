@@ -27,7 +27,7 @@ class SARIMAConfig:
 
     # Limita o número de iterações do otimizador.
     # Isso evita que o SARIMA fique preso por muito tempo no Weather.
-    maxiter: int = 25
+    maxiter: int = 50
 
     # Usa apenas os pontos mais recentes para ajustar o SARIMA.
     # Para Weather, isso reduz muito o tempo de ajuste.
