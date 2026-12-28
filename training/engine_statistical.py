@@ -11,6 +11,7 @@ from sklearn.preprocessing import StandardScaler
 from data_loader.preprocess_ett import preprocess_ett_dataset
 from models.statistical.arima import (
     ARIMAConfig,
+    ARIMAFailure,
     fit_forecast_arima_auto,
     fit_forecast_arima_statsmodels,
 )
@@ -263,43 +264,27 @@ def rolling_origin_eval(
         y_hist = np.concatenate([hist_base, test[:origin]])
         y_true = test[origin:origin + horizon].astype(np.float64)
 
-        if model_kind == "ARIMA":
-            if cfg.use_auto_arima:
-                y_pred = fit_forecast_arima_auto(y_hist, horizon)
-            else:
-                y_pred = fit_forecast_arima_statsmodels(y_hist, horizon, cfg)
-        else:
-            try:
+        try:
+            if model_kind == "ARIMA":
                 if cfg.use_auto_arima:
-                    y_pred = fit_forecast_sarima_auto(y_hist, horizon, m=m_season)
+                    y_pred = fit_forecast_arima_auto(y_hist, horizon)
                 else:
-                    y_pred = fit_forecast_sarima_statsmodels(y_hist, horizon, cfg)
-                y_pred = np.asarray(y_pred, dtype=np.float64).reshape(-1)
-                if len(y_pred) != horizon or not np.isfinite(y_pred).all():
-                    raise SARIMAFailure("Previsão incompleta ou não finita")
-            except (SARIMAFailure, np.linalg.LinAlgError, FloatingPointError,
-                    OverflowError, ValueError, RuntimeError) as exc:
-                reason = f"origem={origin} {type(exc).__name__}: {exc}"
-                failures.append(reason)
-                print(f"{progress_prefix}[FALHA] SARIMA H={horizon} {reason}", flush=True)
-                continue
+                    y_pred = fit_forecast_arima_statsmodels(y_hist, horizon, cfg)
+            elif cfg.use_auto_arima:
+                y_pred = fit_forecast_sarima_auto(y_hist, horizon, m=m_season)
+            else:
+                y_pred = fit_forecast_sarima_statsmodels(y_hist, horizon, cfg)
 
-        if model_kind == "ARIMA":
             y_pred = np.asarray(y_pred, dtype=np.float64).reshape(-1)
-            if len(y_pred) < horizon:
-                pad_value = y_pred[-1] if len(y_pred) else y_hist[-1]
-                y_pred = np.pad(
-                    y_pred,
-                    pad_width=(0, horizon - len(y_pred)),
-                    mode="constant",
-                    constant_values=pad_value,
-                )
-            if len(y_pred) > horizon:
-                y_pred = y_pred[:horizon]
-            if not np.isfinite(y_pred).all():
-                raise ValueError(
-                    f"Previsões não finitas para {model_kind} na origem {origin}."
-                )
+            if y_pred.size != horizon or not np.isfinite(y_pred).all():
+                raise ValueError(f"Esperados {horizon} valores finitos, recebidos {y_pred.size}")
+        except (ARIMAFailure, SARIMAFailure, np.linalg.LinAlgError, FloatingPointError,
+                OverflowError, ValueError, RuntimeError) as exc:
+            reason = f"origem={origin} {type(exc).__name__}: {exc}"
+            failures.append(reason)
+            print(f"{progress_prefix}[FALHA] {model_kind} H={horizon} {reason}", flush=True)
+            continue
+
         preds_all.append(y_pred)
         trues_all.append(y_true)
 

@@ -10,6 +10,7 @@ try:
     import pmdarima as pm
     HAS_PMDARIMA = True
 except Exception:
+    pm = None
     HAS_PMDARIMA = False
 
 
@@ -21,6 +22,33 @@ class ARIMAConfig:
     enforce_stationarity: bool = False
     enforce_invertibility: bool = False
     use_auto_arima: bool = False
+
+
+class ARIMAFailure(RuntimeError):
+    """A origem não produziu uma previsão ARIMA válida."""
+
+
+def _converged(result) -> bool:
+    info = getattr(result, "mle_retvals", None) or {}
+    flag = info.get("converged")
+    return isinstance(flag, (bool, np.bool_)) and bool(flag)
+
+
+def _fit_info(result) -> str:
+    info = getattr(result, "mle_retvals", None) or {}
+    return (
+        f"converged={info.get('converged')}, warnflag={info.get('warnflag')}, "
+        f"iterations={info.get('iterations')}"
+    )
+
+
+def _check_forecast(forecast, horizon: int) -> np.ndarray:
+    values = np.asarray(forecast, dtype=np.float64).reshape(-1)
+    if values.size != horizon:
+        raise ARIMAFailure(f"Previsão com {values.size} valores para H={horizon}")
+    if not np.isfinite(values).all():
+        raise ARIMAFailure("Previsão com NaN ou infinito")
+    return values
 
 
 def fit_forecast_arima_statsmodels(
@@ -38,13 +66,10 @@ def fit_forecast_arima_statsmodels(
     )
     res = model.fit(disp=False)
 
-    if not res.mle_retvals.get("converged", False):
-
-        print(
-            "[WARN] ARIMA não convergiu. "
-            "Tentando L-BFGS com gradiente aproximado."
-        )
-
+    if not _converged(res):
+        first = _fit_info(res)
+        print(f"[WARN] ARIMA sem convergência confirmada ({first}). "
+              "Nova tentativa com L-BFGS e gradiente aproximado.")
         res = model.fit(
             method="lbfgs",
             optim_score="approx",
@@ -52,15 +77,13 @@ def fit_forecast_arima_statsmodels(
             maxiter=50,
             disp=False,
         )
+        if not _converged(res):
+            raise ARIMAFailure(
+                f"Convergência não confirmada após duas tentativas. "
+                f"Primeira ({first}). Segunda ({_fit_info(res)})."
+            )
 
-    if not res.mle_retvals.get("converged", False):
-        raise RuntimeError(
-            "ARIMA não convergiu após duas tentativas."
-        )
-
-    fc = res.forecast(steps=horizon)
-
-    return np.asarray(fc, dtype=np.float64)
+    return _check_forecast(res.forecast(steps=horizon), horizon)
 
 
 def fit_forecast_arima_auto(
@@ -85,5 +108,7 @@ def fit_forecast_arima_auto(
         trace=False,
         information_criterion="aic",
     )
-    fc = model.predict(n_periods=horizon)
-    return np.asarray(fc, dtype=np.float64)
+    result = getattr(model, "arima_res_", None)
+    if not _converged(result):
+        raise ARIMAFailure(f"Auto-ARIMA sem convergência confirmada ({_fit_info(result)})")
+    return _check_forecast(model.predict(n_periods=horizon), horizon)
