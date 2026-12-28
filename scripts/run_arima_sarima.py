@@ -19,7 +19,7 @@ def parse_args():
     parser.add_argument("--target", type=str, default="OT")
     parser.add_argument("--horizon", type=int, default=96)
     parser.add_argument("--stride_mode", type=str, default="H", choices=["H", "1"])
-    parser.add_argument("--max_origins", type=int, default=5)
+    parser.add_argument("--max_origins", type=int, default=None)
     parser.add_argument("--train_ratio", type=float, default=0.6)
     parser.add_argument("--val_ratio", type=float, default=0.2)
     parser.add_argument(
