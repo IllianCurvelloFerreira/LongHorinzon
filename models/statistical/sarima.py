@@ -36,7 +36,7 @@ class SARIMAConfig:
 
     # Se o SARIMA falhar, retorna uma previsão sazonal simples
     # em vez de quebrar o experimento inteiro.
-    use_fallback: bool = True
+    use_fallback: bool = False
 
 
 def _clean_series(y: np.ndarray) -> np.ndarray:
@@ -75,32 +75,32 @@ def _limit_history(
     return y
 
 
-def _pad_or_trim_forecast(
-    fc: np.ndarray,
-    horizon: int,
-    fallback_value: float,
-) -> np.ndarray:
-    """
-    Garante que a previsão tenha exatamente o tamanho do horizonte.
-    """
-    fc = np.asarray(fc, dtype=np.float64).reshape(-1)
+class SARIMAFailure(RuntimeError):
+    pass
 
-    if len(fc) == 0:
-        fc = np.repeat(fallback_value, horizon)
 
-    if len(fc) < horizon:
-        pad_value = fc[-1]
-        fc = np.pad(
-            fc,
-            pad_width=(0, horizon - len(fc)),
-            mode="constant",
-            constant_values=pad_value,
+def _check_convergence(res):
+    info = getattr(res, "mle_retvals", None) or {}
+
+    if not info.get("converged", False):
+        raise SARIMAFailure(
+            f"Convergência não confirmada "
+            f"(warnflag={info.get('warnflag')}, "
+            f"iterações={info.get('iterations')})"
         )
 
-    if len(fc) > horizon:
-        fc = fc[:horizon]
 
-    return fc.astype(np.float64)
+def _check_forecast(fc, horizon):
+    values = np.asarray(
+        fc, dtype=np.float64
+    ).reshape(-1)
+
+    if values.size != horizon or not np.isfinite(values).all():
+        raise SARIMAFailure(
+            f"Previsão inválida para H={horizon}"
+        )
+
+    return values
 
 
 def _seasonal_naive_fallback(
@@ -136,86 +136,76 @@ def fit_forecast_sarima_statsmodels(
     horizon: int,
     cfg: SARIMAConfig,
 ) -> np.ndarray:
-    """
-    Ajusta SARIMA via statsmodels e retorna a previsão.
+    """Ajusta o SARIMA e requer convergência e previsão completa."""
 
-    Versão revisada para bases grandes, principalmente Weather:
-        - limpa a série;
-        - limita o histórico usado no ajuste;
-        - limita o número de iterações;
-        - usa low_memory quando disponível;
-        - usa simple_differencing/concentrate_scale quando disponível;
-        - se falhar, retorna fallback seasonal naive.
-    """
-    y_hist = _clean_series(y_hist)
+    if cfg.use_fallback:
+        raise ValueError(
+            "Fallback desativado. Avalie Seasonal Naive separadamente."
+        )
+
     y_fit = _limit_history(
-        y=y_hist,
-        history_limit=cfg.history_limit,
+        _clean_series(y_hist),
+        cfg.history_limit
     )
 
     try:
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-
-            try:
-                model = SARIMAX(
-                    y_fit,
-                    order=cfg.order,
-                    seasonal_order=cfg.seasonal_order,
-                    trend="n",
-                    enforce_stationarity=cfg.enforce_stationarity,
-                    enforce_invertibility=cfg.enforce_invertibility,
-                    simple_differencing=False,
-                    concentrate_scale=True,
-                )
-            except TypeError:
-                model = SARIMAX(
-                    y_fit,
-                    order=cfg.order,
-                    seasonal_order=cfg.seasonal_order,
-                    trend="n",
-                    enforce_stationarity=cfg.enforce_stationarity,
-                    enforce_invertibility=cfg.enforce_invertibility,
-                )
-
-            try:
-                res = model.fit(
-                    disp=False,
-                    method="lbfgs",
-                    maxiter=cfg.maxiter,
-                    low_memory=True,
-                )
-            except TypeError:
-                res = model.fit(
-                    disp=False,
-                    method="lbfgs",
-                    maxiter=cfg.maxiter,
-                )
-
-            fc = res.forecast(steps=horizon)
-
-            return _pad_or_trim_forecast(
-                fc=fc,
-                horizon=horizon,
-                fallback_value=y_fit[-1],
+        try:
+            model = SARIMAX(
+                y_fit,
+                order=cfg.order,
+                seasonal_order=cfg.seasonal_order,
+                trend="n",
+                enforce_stationarity=cfg.enforce_stationarity,
+                enforce_invertibility=cfg.enforce_invertibility,
+                simple_differencing=False,
+                concentrate_scale=True,
             )
 
-    except Exception as e:
-        if not cfg.use_fallback:
-            raise
+        except TypeError:
+            model = SARIMAX(
+                y_fit,
+                order=cfg.order,
+                seasonal_order=cfg.seasonal_order,
+                trend="n",
+                enforce_stationarity=cfg.enforce_stationarity,
+                enforce_invertibility=cfg.enforce_invertibility,
+            )
 
-        print(
-            "[WARN] SARIMA falhou ou não convergiu. "
-            "Usando fallback seasonal naive. "
-            f"Erro: {type(e).__name__}: {e}"
+        try:
+            res = model.fit(
+                disp=False,
+                method="lbfgs",
+                maxiter=cfg.maxiter,
+                low_memory=True,
+            )
+
+        except TypeError:
+            res = model.fit(
+                disp=False,
+                method="lbfgs",
+                maxiter=cfg.maxiter,
+            )
+
+        _check_convergence(res)
+
+        return _check_forecast(
+            res.forecast(steps=horizon),
+            horizon
         )
 
-        return _seasonal_naive_fallback(
-            y_hist=y_fit,
-            horizon=horizon,
-            seasonal_order=cfg.seasonal_order,
-        )
+    except SARIMAFailure:
+        raise
 
+    except (
+        np.linalg.LinAlgError,
+        FloatingPointError,
+        OverflowError,
+        ValueError,
+        RuntimeError,
+    ) as exc:
+        raise SARIMAFailure(
+            f"{type(exc).__name__}: {exc}"
+        ) from exc
 
 def fit_forecast_sarima_auto(
     y_hist: np.ndarray,
@@ -263,10 +253,11 @@ def fit_forecast_sarima_auto(
         information_criterion="aic",
     )
 
-    fc = model.predict(n_periods=horizon)
+    _check_convergence(
+        getattr(model, "arima_res_", None)
+    )
 
-    return _pad_or_trim_forecast(
-        fc=fc,
-        horizon=horizon,
-        fallback_value=y_fit[-1],
+    return _check_forecast(
+        model.predict(n_periods=horizon),
+        horizon
     )
