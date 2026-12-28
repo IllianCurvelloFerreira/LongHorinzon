@@ -37,7 +37,29 @@ def fit_forecast_arima_statsmodels(
         enforce_invertibility=cfg.enforce_invertibility,
     )
     res = model.fit(disp=False)
+
+    if not res.mle_retvals.get("converged", False):
+
+        print(
+            "[WARN] ARIMA não convergiu. "
+            "Tentando L-BFGS com gradiente aproximado."
+        )
+
+        res = model.fit(
+            method="lbfgs",
+            optim_score="approx",
+            optim_complex_step=True,
+            maxiter=50,
+            disp=False,
+        )
+
+    if not res.mle_retvals.get("converged", False):
+        raise RuntimeError(
+            "ARIMA não convergiu após duas tentativas."
+        )
+
     fc = res.forecast(steps=horizon)
+
     return np.asarray(fc, dtype=np.float64)
 
 
